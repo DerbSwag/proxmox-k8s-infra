@@ -2,9 +2,9 @@ name: Validate Infrastructure
 
 on:
   pull_request:
-    branches: [master]
+    branches: [main]
   push:
-    branches: [master]
+    branches: [main]
     paths:
       - 'k8s/**'
       - 'helm/**'
