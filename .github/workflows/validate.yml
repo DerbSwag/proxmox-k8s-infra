@@ -49,11 +49,13 @@ jobs:
         uses: azure/setup-helm@v4
 
       - name: Validate rendered Helm chart lab
+        shell: bash
         run: |
           helm template lab-nginx k8s/labs/kubernetes-operations/helm-nginx | \
             kubeconform -strict -ignore-missing-schemas -summary
 
       - name: Validate rendered Kustomize overlay lab
+        shell: bash
         run: |
           kubectl kustomize k8s/labs/kubernetes-operations/kustomize-nginx/overlays/example | \
             kubeconform -strict -ignore-missing-schemas -summary
