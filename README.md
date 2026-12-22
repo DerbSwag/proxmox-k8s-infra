@@ -4,7 +4,9 @@
 
 Public-safe portfolio repository for a Proxmox-based Kubernetes infrastructure lab.
 
-This repo demonstrates how I design, deploy, operate, observe, secure, and recover a small realistic hands-on Kubernetes platform. It is intentionally sanitized: real hostnames, internal IPs, credentials, webhook URLs, and organization-specific inventory are excluded or replaced with placeholders.
+This repo demonstrates how I design, deploy, operate, observe, secure, and recover a small realistic hands-on Kubernetes platform. It is intentionally sanitized as a **Home Lab / Demo** reference: real hostnames, internal IPs, credentials, webhook URLs, and organization-specific inventory are excluded or replaced with RFC 5737 placeholders (`192.0.2.0/24`).
+
+![Architecture Blueprint](docs/assets/architecture.png)
 
 ---
 
@@ -25,13 +27,14 @@ Key outcomes:
 
 | Area | Result |
 | --- | --- |
-| Platform | 3-node k3s cluster on Proxmox |
+| Hypervisor | 5-node Proxmox VE cluster (`homelab`, 5/5 quorum) |
+| Platform | 3-node k3s cluster (Runtime-Only nodes across `pve-01` and `pve-03`) |
 | IaC | Terraform + Ansible |
 | GitOps | Argo CD-managed applications |
 | Observability | Prometheus, Grafana, Loki, Zabbix |
 | Alerting | Prometheus/Alertmanager and Grafana alerting patterns |
-| Security | NetworkPolicy, Sealed Secrets, Kubescape remediation |
-| Backup | VM, datastore, PVC, PostgreSQL dump, and remote-copy workflows |
+| Security | NetworkPolicy, Sealed Secrets, Kubescape remediation, Anti-Ransomware PBS token |
+| Backup | 3-2-1 backup: PBS (ZFS Mirror), VZDump, off-node rsync, k3s `state.db`, PostgreSQL/DB restore drills |
 | Operations | Incident notes, runbooks, and recovery procedures |
 
 ---
@@ -39,21 +42,23 @@ Key outcomes:
 ## Architecture
 
 ```text
-Proxmox
-  -> Terraform-managed VMs
-    -> Ansible-installed k3s cluster
+Proxmox VE (5-Node Cluster + PBS ZFS Mirror)
+  -> Terraform-managed VMs & LXC workloads
+    -> Ansible-installed k3s cluster (1 master + 2 workers, Runtime-Only)
       -> Argo CD GitOps apps
       -> Helm platform services
       -> Kubernetes manifests for networking, monitoring, and security
 ```
 
-Node layout:
+Node & Cluster layout (see [docs/architecture.md](docs/architecture.md) for full details):
 
-| Role | Count | Purpose |
-| --- | ---: | --- |
-| Control plane | 1 | Kubernetes API and control-plane services |
-| Worker | 2 | Application and platform workloads |
-| Utility host | 1 | External checks, learning tasks, and remote backup target |
+| Node / Role | IP (Demo) | Purpose |
+| --- | --- | --- |
+| `pve-01` (Core Infra) | `192.0.2.11` | `k8s-master`, `k8s-worker-01`, `dns-server`, `media-gateway`, local `hdd-backup` |
+| `pve-02` (Database) | `192.0.2.12` | Dedicated DB VM (`db-srv01`) with GFS & restore drill |
+| `pve-03` (Worker 2 & Vault) | `192.0.2.13` | `k8s-worker-02`, `win-demo-01`, **PBS (`:8007`)** on ZFS Mirror (`900 GiB`) |
+| `pve-04` (Network & Security) | `192.0.2.14` | `adguard-dns`, `app-sandbox` |
+| `pve-05` (Remote & Lab) | `192.0.2.15` | `rustdesk-relay`, `lab-vm-01`, `lab-vm-02` |
 
 Network values in this public repo use documentation ranges or placeholders. The private source-of-truth repository contains the real environment inventory.
 

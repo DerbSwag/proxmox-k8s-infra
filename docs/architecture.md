@@ -1,23 +1,73 @@
 # Proxmox K8s Infrastructure Lab — Architecture Guide
 
-เอกสารอธิบายแต่ละ component ว่าคืออะไร ทำอะไร ทำงานยังไง
+![Proxmox K8s Infrastructure Lab Architecture Blueprint](assets/architecture.png)
+
+> **Public Portfolio Notice:** เอกสารนี้อธิบายสถาปัตยกรรมระดับ **Home Lab / Demo** แบบ sanitized โดยใช้ IP ช่วงเอกสาร RFC 5737 (`192.0.2.0/24`) และโดเมนจำลอง (`lab.local`) เพื่อสาธิตการออกแบบและดูแลระบบจริงโดยไม่เปิดเผยข้อมูลองค์กรหรือ credentials
 
 ---
 
-## 🖥️ Proxmox VE (Virtualization)
+## 🖥️ Proxmox VE (5-Node Virtualization & Backup Vault)
 
-**คืออะไร:** แพลตฟอร์ม virtualization สำหรับสร้าง VM บน bare-metal server
+**คืออะไร:** แพลตฟอร์ม virtualization สำหรับรัน VM/LXC และจัดเก็บข้อมูลสำรองแบบ 3-2-1
 
 **ทำอะไร:**
-- รัน VM ทั้งหมดของ lab (k8s nodes + dns-server)
-- Cluster 2 nodes (hypervisor-01 + hypervisor-02) ทำให้มี HA capability
+- รัน Cluster **5 โหนด** (`pve-01` ถึง `pve-05`, Corosync 5 votes, quorum threshold 3) แยกหน้าที่ชัดเจนระหว่าง Core Infra, Database Dedicated, Backup Vault, Network/Security และ Remote/Lab VMs
+- ป้องกันข้อมูลด้วย **Proxmox Backup Server (PBS)** บน **ZFS Mirror (`900 GiB` RAID-1)**
 
-**ทำงานยังไง:**
-- hypervisor-01 (192.0.2.1) — host VM 103, 200, 201
-- hypervisor-02 (192.0.2.2) — host VM 210
-- ใช้ local-lvm (thin provisioning) เก็บ disk ของ VM
-- Backup ทุกอาทิตย์ 02:00 ด้วย vzdump snapshot mode
-- Firewall เปิด DROP policy อนุญาตเฉพาะ LAN
+**โครงสร้าง 5 โหนด (Sanitized Demo Topology):**
+
+```mermaid
+flowchart TB
+    subgraph Cluster["homelab (5 votes, quorum threshold 3, quorate)"]
+        direction LR
+        subgraph PVE01["pve-01 (192.0.2.11) — Core Infra"]
+            direction TB
+            V103["VM 103: dns-server (1G)"]
+            C118["CT 118: media-gateway (go2rtc + nginx)"]
+            V200["VM 200: k8s-master (6G, Runtime-Only)"]
+            V201["VM 201: k8s-worker-01 (4G, Runtime-Only)"]
+            S1["Storage: local-lvm + hdd-backup"]
+        end
+        subgraph PVE02["pve-02 (192.0.2.12) — Database Dedicated"]
+            direction TB
+            V104["VM 104: db-srv01 (2G, 192.0.2.26)"]
+            S2["Storage: local-lvm + local"]
+        end
+        subgraph PVE03["pve-03 (192.0.2.13) — Worker 2 & Backup Vault"]
+            direction TB
+            V100["VM 100: win-demo-01 (8G)"]
+            V210["VM 210: k8s-worker-02 (4G, Runtime-Only)"]
+            PBS["Proxmox Backup Server (:8007)"]
+            ZFS["ZFS Mirror: pve03-backup (900 GiB)"]
+            PBS --> ZFS
+        end
+        subgraph PVE04["pve-04 (192.0.2.14) — Network & Security"]
+            direction TB
+            CT101["CT 101: adguard-dns"]
+            VM301["VM 301: app-sandbox (4G)"]
+        end
+        subgraph PVE05["pve-05 (192.0.2.15) — Remote & Lab VMs"]
+            direction TB
+            VM105["VM 105: rustdesk-relay (2G)"]
+            VM502["VM 502: lab-vm-01 (2G)"]
+            VM503["VM 503: lab-vm-02 (2G)"]
+        end
+    end
+```
+
+| Node | IP (Demo) | Host Specs | Active Storage | Workloads |
+| :--- | :--- | :--- | :--- | :--- |
+| **`pve-01`** | `192.0.2.11` | 4c, 16 GiB RAM | `local`, `local-lvm`, `hdd-backup`, `pbs-vault` | `VM 103` (`dns-server`), `VM 200` (`k8s-master`), `VM 201` (`k8s-worker-01`), `CT 118` (`media-gateway`), `VM 9000` (template) |
+| **`pve-02`** | `192.0.2.12` | 4c, 8 GiB RAM | `local`, `local-lvm`, `pbs-vault` | `VM 104` (`db-srv01` — Dedicated DB + GFS + Restore Drill) |
+| **`pve-03`** | `192.0.2.13` | 6c, 16 GiB RAM | `local`, `local-lvm`, `pve03-backup`, `pbs-vault` | `VM 100` (`win-demo-01`), `VM 210` (`k8s-worker-02`), `VM 9003` (template), **PBS (`:8007`)** |
+| **`pve-04`** | `192.0.2.14` | 8c, 12 GiB RAM | `local`, `local-lvm`, `pbs-vault` | `CT 101` (`adguard-dns`), `VM 301` (`app-sandbox`) |
+| **`pve-05`** | `192.0.2.15` | 4c, 8 GiB RAM | `local`, `local-lvm`, `pbs-vault` | `VM 105` (`rustdesk-relay`), `VM 502` (`lab-vm-01`), `VM 503` (`lab-vm-02`) |
+
+**ระบบ Backup 3-2-1 & PBS:**
+- **Daily Incremental PBS (`04:00`):** สำรอง VM/CT เข้า `pbs-vault` (`192.0.2.13:8007`) โดยใช้ API Token สิทธิ์ `DatastoreBackup` เท่านั้น (เขียนเพิ่มได้อย่างเดียว ลบ datastore จากฝั่ง client ไม่ได้ — Anti-Ransomware) พร้อม Prune/GC/Verify Checksum ทุกวันอาทิตย์
+- **Weekly VZDump (`Sun 02:00`):** สำรองลง `pve-01:hdd-backup` พร้อม `bwlimit` และ `ionice` กัน I/O latency spike
+- **Off-Node Rsync (`05:30`):** ซิงก์สำเนาและ host configs (`/etc/pve`) ข้ามโหนดไปยัง ZFS Mirror บน `pve-03`
+- **Firewall:** เปิด DROP policy อนุญาตเฉพาะวง LAN และ port ที่จำเป็น (เช่น `8007/TCP` สำหรับ PBS)
 
 ---
 
@@ -30,10 +80,11 @@
 - จัดการ scheduling, networking, storage ให้ containers
 
 **ทำงานยังไง:**
-- 1 master (control plane) + 2 workers
-- ใช้ flannel เป็น CNI (pod network <POD_CIDR>)
+- 1 master (control plane) + 2 workers (กระจายข้าม `pve-01` และ `pve-03`)
+- ใช้ **Runtime-Only Nodes**: โค้ด, manifest และ Git operations ทั้งหมดทำจากเครื่อง workstation ผ่าน GitHub + Argo CD โดยไม่เก็บ repo หรือ deploy keys บน node
+- ใช้ flannel เป็น CNI (pod network `<POD_CIDR>`)
 - ใช้ local-path-provisioner สำหรับ persistent storage
-- kubectl ใช้ได้เฉพาะบน k8s-master
+- Backup `k3s state.db` ลง `/var/backups/k3s/` และ replicate ข้ามโหนดไปยัง `pve-01`
 
 **ติดตั้งยังไง:**
 ```bash

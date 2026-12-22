@@ -1,0 +1,398 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Proxmox K8s Infrastructure Lab — 5-Node Architecture Blueprint</title>
+<style>
+  :root {
+    --bg: #0b1120;
+    --panel: #111827;
+    --card: #172033;
+    --border: #293548;
+    --text: #e2e8f0;
+    --muted: #94a3b8;
+    --blue: #38bdf8;
+    --indigo: #818cf8;
+    --emerald: #34d399;
+    --amber: #fbbf24;
+    --rose: #fb7185;
+    --purple: #c084fc;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    width: 1800px;
+    background: var(--bg);
+    color: var(--text);
+    font-family: "Segoe UI", -apple-system, BlinkMacSystemFont, Roboto, sans-serif;
+    padding: 28px 32px;
+    line-height: 1.4;
+  }
+  .header {
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-end;
+    border-bottom: 2px solid var(--border);
+    padding-bottom: 16px;
+    margin-bottom: 22px;
+  }
+  .header h1 {
+    font-size: 28px;
+    font-weight: 700;
+    letter-spacing: -0.02em;
+    color: #f8fafc;
+  }
+  .header p {
+    font-size: 14px;
+    color: var(--muted);
+    margin-top: 4px;
+  }
+  .badges {
+    display: flex;
+    gap: 10px;
+  }
+  .badge {
+    font-size: 12px;
+    font-weight: 600;
+    padding: 6px 12px;
+    border-radius: 999px;
+    background: #1e293b;
+    border: 1px solid var(--border);
+    color: var(--blue);
+  }
+  .badge.green { color: var(--emerald); }
+  .badge.amber { color: var(--amber); }
+
+  .section {
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 14px;
+    padding: 18px 20px;
+    margin-bottom: 18px;
+  }
+  .section-title {
+    font-size: 15px;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    color: var(--blue);
+    margin-bottom: 14px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+  }
+  .section-title span.sub {
+    font-size: 12px;
+    font-weight: 500;
+    text-transform: none;
+    letter-spacing: 0;
+    color: var(--muted);
+  }
+
+  /* Grid 5 Proxmox Nodes */
+  .nodes-grid {
+    display: grid;
+    grid-template-columns: repeat(5, 1fr);
+    gap: 14px;
+  }
+  .node-card {
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-top: 3px solid var(--blue);
+    border-radius: 10px;
+    padding: 12px 14px;
+  }
+  .node-card.db { border-top-color: var(--amber); }
+  .node-card.backup { border-top-color: var(--emerald); }
+  .node-card.net { border-top-color: var(--purple); }
+  .node-card.spare { border-top-color: var(--indigo); }
+
+  .node-head {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    margin-bottom: 4px;
+  }
+  .node-name { font-size: 16px; font-weight: 700; color: #fff; }
+  .node-ip {
+    font-family: Consolas, monospace;
+    font-size: 12px;
+    color: var(--blue);
+    background: rgba(56,189,248,0.12);
+    padding: 2px 7px;
+    border-radius: 6px;
+  }
+  .node-role {
+    font-size: 12px;
+    color: var(--muted);
+    margin-bottom: 10px;
+    padding-bottom: 8px;
+    border-bottom: 1px solid var(--border);
+  }
+  .vm-list {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+  .vm {
+    background: #0f172a;
+    border: 1px solid #233044;
+    border-radius: 7px;
+    padding: 6px 9px;
+    font-size: 12px;
+  }
+  .vm strong { color: #f1f5f9; }
+  .vm .meta { color: var(--muted); font-size: 11px; margin-top: 2px; }
+  .vm.pbs { border-color: rgba(52,211,153,0.45); background: rgba(16,185,129,0.08); }
+  .vm.pbs strong { color: var(--emerald); }
+
+  /* Lower 2-column layout */
+  .two-col {
+    display: grid;
+    grid-template-columns: 1.15fr 0.85fr;
+    gap: 18px;
+  }
+  .k8s-row {
+    display: grid;
+    grid-template-columns: 1fr 1.2fr;
+    gap: 14px;
+    margin-bottom: 12px;
+  }
+  .box {
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 12px 14px;
+  }
+  .box h3 {
+    font-size: 13px;
+    font-weight: 700;
+    color: #f8fafc;
+    margin-bottom: 8px;
+  }
+  .pill-grid {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+  .pill {
+    font-size: 11.5px;
+    padding: 4px 9px;
+    border-radius: 6px;
+    background: #0f172a;
+    border: 1px solid var(--border);
+    color: var(--text);
+  }
+  .pill.accent { border-color: rgba(129,140,248,0.5); color: #c7d2fe; }
+  .pill.green { border-color: rgba(52,211,153,0.45); color: #a7f3d0; }
+  .pill.amber { border-color: rgba(251,191,36,0.45); color: #fde68a; }
+
+  .flow-steps {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+  .flow-item {
+    display: grid;
+    grid-template-columns: 118px 1fr;
+    gap: 10px;
+    align-items: center;
+    background: #0f172a;
+    border: 1px solid #233044;
+    border-radius: 8px;
+    padding: 8px 10px;
+    font-size: 12px;
+  }
+  .flow-tag {
+    font-weight: 700;
+    font-size: 11px;
+    text-align: center;
+    padding: 4px 6px;
+    border-radius: 6px;
+    background: rgba(52,211,153,0.14);
+    color: var(--emerald);
+    border: 1px solid rgba(52,211,153,0.3);
+  }
+  .flow-tag.amber {
+    background: rgba(251,191,36,0.14);
+    color: var(--amber);
+    border-color: rgba(251,191,36,0.3);
+  }
+  .flow-tag.blue {
+    background: rgba(56,189,248,0.14);
+    color: var(--blue);
+    border-color: rgba(56,189,248,0.3);
+  }
+  .footer {
+    display: flex;
+    justify-content: space-between;
+    font-size: 12px;
+    color: var(--muted);
+    padding-top: 6px;
+  }
+</style>
+</head>
+<body>
+
+  <div class="header">
+    <div>
+      <h1>Proxmox K8s Infrastructure Lab — Architecture Blueprint</h1>
+      <p>Sanitized Home Lab &amp; Demo Reference Architecture (5-Node Proxmox Cluster • K3s Runtime-Only GitOps • 3-2-1 PBS Backup • Full Observability)</p>
+    </div>
+    <div class="badges">
+      <div class="badge">5-Node Corosync Quorum (5/5)</div>
+      <div class="badge green">PBS ZFS Mirror (3-2-1 Backup)</div>
+      <div class="badge amber">RFC 5737 Demo Addressing (192.0.2.0/24)</div>
+    </div>
+  </div>
+
+  <!-- Layer 1: Proxmox VE 5-Node Cluster -->
+  <div class="section">
+    <div class="section-title">
+      <span>1. Proxmox VE Cluster (5 Physical Nodes — Virtualization &amp; Backup Vault)</span>
+      <span class="sub">Corosync knet • Quorum threshold: 3 • Active Storage: local, local-lvm, pbs-vault</span>
+    </div>
+    <div class="nodes-grid">
+      <div class="node-card">
+        <div class="node-head">
+          <div class="node-name">pve-01</div>
+          <div class="node-ip">192.0.2.11</div>
+        </div>
+        <div class="node-role">Core Infra &amp; K3s Primary (4c / 16 GiB)</div>
+        <div class="vm-list">
+          <div class="vm"><strong>VM 200: k8s-master</strong><div class="meta">6 GiB • Control Plane (Runtime-Only)</div></div>
+          <div class="vm"><strong>VM 201: k8s-worker-01</strong><div class="meta">4 GiB • K3s Worker 1 (Runtime-Only)</div></div>
+          <div class="vm"><strong>VM 103: dns-server</strong><div class="meta">1 GiB • Core Lab DNS</div></div>
+          <div class="vm"><strong>CT 118: media-gateway</strong><div class="meta">1 GiB • go2rtc + Auth + Nginx</div></div>
+          <div class="vm"><strong>Storage: hdd-backup</strong><div class="meta">Local VZDump &amp; GFS Staging</div></div>
+        </div>
+      </div>
+
+      <div class="node-card db">
+        <div class="node-head">
+          <div class="node-name">pve-02</div>
+          <div class="node-ip">192.0.2.12</div>
+        </div>
+        <div class="node-role">Database Dedicated (4c / 8 GiB)</div>
+        <div class="vm-list">
+          <div class="vm"><strong>VM 104: db-srv01</strong><div class="meta">2 GiB • 192.0.2.26 • Demo SQL Server</div></div>
+          <div class="vm"><strong>Automated DB Pipeline</strong><div class="meta">23:30 Sync → 01:00 GFS .tar → pve-01</div></div>
+          <div class="vm"><strong>Sandbox Restore Drill</strong><div class="meta">Mon 03:00 • Integrity Check + Alert</div></div>
+        </div>
+      </div>
+
+      <div class="node-card backup">
+        <div class="node-head">
+          <div class="node-name">pve-03</div>
+          <div class="node-ip">192.0.2.13</div>
+        </div>
+        <div class="node-role">Worker 2 &amp; Backup Vault (6c / 16 GiB)</div>
+        <div class="vm-list">
+          <div class="vm"><strong>VM 210: k8s-worker-02</strong><div class="meta">4 GiB • K3s Worker 2 (Runtime-Only)</div></div>
+          <div class="vm"><strong>VM 100: win-demo-01</strong><div class="meta">8 GiB • Windows Lab Host</div></div>
+          <div class="vm pbs"><strong>Proxmox Backup Server (:8007)</strong><div class="meta">ZFS Mirror (pve03-backup, 900 GiB RAID-1)</div></div>
+        </div>
+      </div>
+
+      <div class="node-card net">
+        <div class="node-head">
+          <div class="node-name">pve-04</div>
+          <div class="node-ip">192.0.2.14</div>
+        </div>
+        <div class="node-role">Network &amp; Security (8c / 12 GiB)</div>
+        <div class="vm-list">
+          <div class="vm"><strong>CT 101: adguard-dns</strong><div class="meta">Network DNS Filtering &amp; Sinkhole</div></div>
+          <div class="vm"><strong>VM 301: app-sandbox</strong><div class="meta">4 GiB • Isolated Demo Workload</div></div>
+          <div class="vm"><strong>Monitoring Coverage</strong><div class="meta">Zabbix Agent 2 + PBS Backup Target</div></div>
+        </div>
+      </div>
+
+      <div class="node-card spare">
+        <div class="node-head">
+          <div class="node-name">pve-05</div>
+          <div class="node-ip">192.0.2.15</div>
+        </div>
+        <div class="node-role">Remote Access &amp; Lab VMs (4c / 8 GiB)</div>
+        <div class="vm-list">
+          <div class="vm"><strong>VM 105: rustdesk-relay</strong><div class="meta">2 GiB • Self-Hosted Remote Relay</div></div>
+          <div class="vm"><strong>VM 502: lab-vm-01</strong><div class="meta">2 GiB • Demo Test Instance</div></div>
+          <div class="vm"><strong>VM 503: lab-vm-02</strong><div class="meta">2 GiB • Demo Test Instance</div></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Layer 2 & 3: K3s GitOps + Backup & Monitoring -->
+  <div class="two-col">
+    <div class="section" style="margin-bottom:0;">
+      <div class="section-title">
+        <span>2. K3s Cluster, Strict GitOps &amp; Observability</span>
+        <span class="sub">Flannel CNI • Sealed Secrets • NetworkPolicy</span>
+      </div>
+      <div class="k8s-row">
+        <div class="box">
+          <h3>Workstation → GitHub → Argo CD</h3>
+          <div class="pill-grid">
+            <div class="pill accent">Local Edit &amp; CI (validate.yml)</div>
+            <div class="pill accent">GitHub main (Source of Truth)</div>
+            <div class="pill accent">Argo CD Auto-Sync &amp; Self-Heal</div>
+            <div class="pill accent">Image Updater (GHCR)</div>
+            <div class="pill">Runtime-Only K3s Nodes (No local git/keys)</div>
+          </div>
+        </div>
+        <div class="box">
+          <h3>Platform &amp; Demo Workloads</h3>
+          <div class="pill-grid">
+            <div class="pill green">FastAPI Demo (Helm)</div>
+            <div class="pill green">lab-nginx-gitops</div>
+            <div class="pill green">BIND9 Internal DNS (lab.local)</div>
+            <div class="pill green">HashiCorp Vault</div>
+            <div class="pill green">Traefik Ingress + HPA</div>
+          </div>
+        </div>
+      </div>
+      <div class="box">
+        <h3>Observability, Logging &amp; Alert Routing</h3>
+        <div class="pill-grid">
+          <div class="pill amber">Prometheus (:31090) + Alertmanager (:31093)</div>
+          <div class="pill amber">Grafana Dashboards (:31000)</div>
+          <div class="pill amber">Loki + Promtail Log Aggregation</div>
+          <div class="pill amber">Zabbix Server 7.0 (:30080) + Agent 2</div>
+          <div class="pill">Webhook Alert Adapter (:5001) → Chat Notifications</div>
+        </div>
+      </div>
+    </div>
+
+    <div class="section" style="margin-bottom:0;">
+      <div class="section-title">
+        <span>3. 3-2-1 Backup, PBS &amp; Recovery Flow</span>
+        <span class="sub">Least-Privilege Anti-Ransomware Token</span>
+      </div>
+      <div class="flow-steps">
+        <div class="flow-item">
+          <div class="flow-tag">04:00 Daily PBS</div>
+          <div><strong>Incremental VM/CT Backup</strong> → <code>pbs-vault</code> (<code>192.0.2.13:8007</code>) using <code>DatastoreBackup</code>-only API token (append-only from clients).</div>
+        </div>
+        <div class="flow-item">
+          <div class="flow-tag blue">Sun 02:00</div>
+          <div><strong>Weekly Full VZDump</strong> → <code>pve-01:hdd-backup</code> with <code>bwlimit</code> &amp; <code>ionice</code> throttling to prevent I/O spikes.</div>
+        </div>
+        <div class="flow-item">
+          <div class="flow-tag">05:30 Off-Node</div>
+          <div><strong>Daily Rsync Replication</strong> → Syncs dumps, DB GFS archives &amp; host configs (<code>/etc/pve</code>) from <code>pve-01</code> to <code>pve-03</code> ZFS Mirror.</div>
+        </div>
+        <div class="flow-item">
+          <div class="flow-tag amber">Mon 03:00 Drill</div>
+          <div><strong>Automated Restore &amp; Verify</strong> → PBS Prune/GC/Verify Checksum (Sun) + K3s <code>state.db</code> local/off-node backup + DB restore drill.</div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="footer">
+    <span>Repository: github.com/DerbSwag/proxmox-k8s-infra (Sanitized Home Lab / Demo)</span>
+    <span>All IPs shown use RFC 5737 documentation space (192.0.2.0/24)</span>
+  </div>
+
+</body>
+</html>
